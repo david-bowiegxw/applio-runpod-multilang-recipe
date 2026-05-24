@@ -108,18 +108,66 @@ If activity monitor shows memory pressure yellow/red:
 
 ## Common Mac-specific issues
 
+### Inference uses CPU instead of MPS (slow, ~1.5x realtime)
+
+If your M-series Mac runs inference at "real-time-ish" speed (e.g., 90s for a 60s clip) when it should be 4-5x faster, Applio is falling through to CPU. **This is a bug in Applio's device selection that affects all Macs**: `rvc/configs/config.py` hardcodes the device to `"cpu"` when CUDA is unavailable, completely ignoring MPS — even though the pipeline code already supports it (`rvc/infer/pipeline.py` has explicit `if self.device == "mps"` branches).
+
+**Fix:** patch `rvc/configs/config.py`. Find these two locations and edit them:
+
+```python
+# 1) In Config.__init__ (around line 27):
+#    OLD:  self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
+#    NEW:
+if torch.cuda.is_available():
+    self.device = "cuda:0"
+elif torch.backends.mps.is_available():
+    self.device = "mps"   # Apple Silicon (M1/M2/M3/M4)
+else:
+    self.device = "cpu"
+self.gpu_name = (
+    torch.cuda.get_device_name(int(self.device.split(":")[-1]))
+    if self.device.startswith("cuda")
+    else ("Apple MPS" if self.device == "mps" else None)
+)
+
+# 2) In Config.device_config (around line 45):
+#    OLD:  if self.device.startswith("cuda"):
+#              self.set_cuda_config()
+#          else:
+#              self.device = "cpu"
+#    NEW: add an MPS branch
+if self.device.startswith("cuda"):
+    self.set_cuda_config()
+elif self.device == "mps":
+    pass  # keep MPS; don't overwrite to cpu
+else:
+    self.device = "cpu"
+```
+
+Verify:
+```bash
+cd ~/Applio && source .venv/bin/activate
+python3 -c "from rvc.configs.config import Config; c=Config(); print(c.device, c.gpu_name)"
+# Should print: mps Apple MPS
+```
+
+Then restart Applio. Inference should be ~4-5x faster (M4: ~15-20s for a 60s clip).
+
 ### MPS errors during inference
 
+After enabling MPS, if you see:
 ```
 RuntimeError: The operator 'aten::<something>' is not currently implemented for the MPS device.
 ```
 
-**Fix:** force fallback to CPU for unsupported ops:
+**Fix:** force fallback to CPU for unsupported ops (MPS-supported ops still use MPS, only the rare unsupported ones fall back):
 ```bash
 export PYTORCH_ENABLE_MPS_FALLBACK=1
 ./run-applio.sh
 ```
 Add this line to `~/.zshrc` to persist.
+
+If you set `PYTORCH_ENABLE_MPS_FALLBACK=1` BEFORE you enabled MPS in config.py, MPS errors would never have shown up because Applio was already running everything on CPU. With MPS enabled, you'll likely need both this env var AND the config patch above for a smooth run.
 
 ### Model not showing in dropdown after copying files
 
