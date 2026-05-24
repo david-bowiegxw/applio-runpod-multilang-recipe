@@ -1,0 +1,51 @@
+# Model artifacts (large files, never commit)
+*.pth
+*.index
+*.npy
+*.bin
+*.safetensors
+*.pt
+
+# Audio (sensitive — your voice data)
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.ogg
+*.aac
+
+# Jupyter notebook checkpoints
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Notebook output state (keep notebook clean for diffs)
+# Comment out the next two lines if you want to commit cell outputs
+# *.ipynb
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local config / secrets
+.env
+.env.local
+*_config.json
+applio_train.log
+_pretrained_cache/
